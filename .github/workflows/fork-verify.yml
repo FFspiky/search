@@ -1,0 +1,42 @@
+name: Fork Verify PR 12
+on:
+  push:
+    branches: ["ci/verify-pr-12"]
+env:
+  GO111MODULE: "on"
+  GOWORK: "off"
+jobs:
+  core:
+    name: Core modules without native libs (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+      - name: Fetch vector fixture from upstream LFS
+        run: |
+          git remote add upstream https://github.com/kelindar/search.git || true
+          git lfs pull upstream --include="dist/dataset.bin" --exclude=""
+      - name: Test every module independently
+        run: |
+          for module in . llama openai example; do
+            (cd "$module" && go test -count=1 ./...)
+          done
+      - name: Core race and vet
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Verify core dependency isolation
+        run: |
+          if go list -m all | grep -Eq 'github.com/ebitengine/purego|github.com/kelindar/search/(llama|openai)'; then
+            echo "Core search must not require embedding modules or purego"
+            exit 1
+          fi
+          cd openai
+          if go list -m all | grep -Eq 'github.com/ebitengine/purego|github.com/kelindar/search/llama'; then
+            echo "Cloud embeddings must not require local inference"
+            exit 1
+          fi
